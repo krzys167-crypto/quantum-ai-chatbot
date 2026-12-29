@@ -14,7 +14,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: `Unknown Microsoft provider: ${provider}` });
     }
 
-    const { clientId, appUrl, tenant } = getMicrosoftConfig();
+    const { clientId, clientSecret, appUrl, tenant } = getMicrosoftConfig();
     if (!clientId || !clientSecret || !appUrl) {
       return res.status(500).json({
         error: 'Microsoft connector is not configured. Add MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET (and APP_URL) in Vercel env.',
