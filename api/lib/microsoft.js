@@ -15,7 +15,6 @@ export const MS_PROVIDER_SCOPES = {
     'profile',
     'email',
     'https://graph.microsoft.com/Files.Read',
-    'https://graph.microsoft.com/Sites.Read.All',
     'https://graph.microsoft.com/User.Read',
   ],
 };
@@ -29,7 +28,7 @@ export function getMicrosoftConfig() {
   };
 }
 
-export function buildMicrosoftAuthUrl({ clientId, redirectUri, scopes, state, tenant }) {
+export function buildMicrosoftAuthUrl({ clientId, redirectUri, scopes, state, tenant, codeChallenge }) {
   const params = new URLSearchParams({
     client_id: clientId,
     response_type: 'code',
@@ -37,11 +36,13 @@ export function buildMicrosoftAuthUrl({ clientId, redirectUri, scopes, state, te
     response_mode: 'query',
     scope: scopes.join(' '),
     state,
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
   });
   return `https://login.microsoftonline.com/${tenant || 'common'}/oauth2/v2.0/authorize?${params}`;
 }
 
-export async function exchangeMicrosoftCode({ clientId, clientSecret, code, redirectUri, tenant }) {
+export async function exchangeMicrosoftCode({ clientId, clientSecret, code, redirectUri, tenant, codeVerifier }) {
   const res = await fetch(`https://login.microsoftonline.com/${tenant || 'common'}/oauth2/v2.0/token`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -51,6 +52,7 @@ export async function exchangeMicrosoftCode({ clientId, clientSecret, code, redi
       code,
       redirect_uri: redirectUri,
       grant_type: 'authorization_code',
+      code_verifier: codeVerifier,
     }),
   });
   const data = await res.json();
