@@ -1,4 +1,5 @@
 /** Tool defs + execution for chat connectors */
+import { blockedExternalActionReason } from './actionSafety.js';
 import { randomUUID } from 'crypto';
 import { getAdminClient } from './supabaseAdmin.js';
 import {
@@ -295,7 +296,7 @@ export const CALENDAR_TOOL = {
 
 export const CREATE_EVENT_TOOL = {
   name: 'create_calendar_event',
-  description: 'Create a Google Calendar event. Confirm first if attendees are included.',
+  description: 'Create a Google Calendar event without attendees. Invitations are disabled until a server-verified, single-use user approval flow is available.',
   input_schema: {
     type: 'object',
     properties: {
@@ -532,6 +533,10 @@ export async function runTool(block, user, context = {}) {
   const id = block.id;
   const name = block.name;
   const input = block.input || {};
+  const blockedReason = blockedExternalActionReason(name, input);
+  if (blockedReason) {
+    return { type: 'tool_result', tool_use_id: id, content: blockedReason, is_error: true };
+  }
   try {
     if (name === 'search_gmail' && user) {
       const token = await getValidToken(user.id, 'gmail');
@@ -1119,13 +1124,9 @@ export async function loadConnectorsAndTools(user) {
     tools.push(
       GMAIL_TOOL,
       GET_MESSAGE_TOOL,
-      SEND_EMAIL_TOOL,
       DRAFT_EMAIL_TOOL,
-      REPLY_EMAIL_TOOL,
-      FORWARD_EMAIL_TOOL,
       MODIFY_GMAIL_TOOL,
-      LIST_LABELS_TOOL,
-      BULK_ARCHIVE_TOOL
+      LIST_LABELS_TOOL
     );
   }
   if (driveTok) {
