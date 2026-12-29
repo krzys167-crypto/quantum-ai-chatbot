@@ -1,7 +1,10 @@
 import { MS_PROVIDER_SCOPES, getMicrosoftConfig, buildMicrosoftAuthUrl } from '../lib/microsoft.js';
 import { getUserFromAuthHeader } from '../lib/supabaseAdmin.js';
+import { createOAuthState, serializeOAuthStateCookie } from '../lib/oauthState.js';
 
 export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
   try {
     const user = await getUserFromAuthHeader(req);
     if (!user) return res.status(401).json({ error: 'Unauthorized' });
@@ -12,22 +15,22 @@ export default async function handler(req, res) {
     }
 
     const { clientId, appUrl, tenant } = getMicrosoftConfig();
-    if (!clientId || !appUrl) {
+    if (!clientId || !clientSecret || !appUrl) {
       return res.status(500).json({
         error: 'Microsoft connector is not configured. Add MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET (and APP_URL) in Vercel env.',
       });
     }
 
     const redirectUri = `${appUrl}/api/connectors/microsoft-callback`;
-    const state = Buffer.from(
-      JSON.stringify({ userId: user.id, provider, t: Date.now() })
-    ).toString('base64url');
+    const oauthState = createOAuthState({ userId: user.id, provider });
+    res.setHeader('Set-Cookie', serializeOAuthStateCookie('microsoft', oauthState.cookieValue));
 
     const url = buildMicrosoftAuthUrl({
       clientId,
       redirectUri,
       scopes: MS_PROVIDER_SCOPES[provider],
-      state,
+      state: oauthState.state,
+      codeChallenge: oauthState.codeChallenge,
       tenant,
     });
 
