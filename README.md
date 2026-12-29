@@ -1,104 +1,82 @@
 # Quantum AI Chatbot
 
-Premium mobile-first AI chatbot with **Supabase Auth**, **conversation history**, and **granular Connectors** (Gmail first).
+A Vite/React application with a server-side Anthropic chat API and opt-in Google/Microsoft data connectors.
 
-## Features
+## Current capability and safety status
 
-- Smooth mobile-first UI (dark/light)
-- Supabase email/password auth
-- Persistent chat history per user
-- **Connectors**: connect Gmail alone (Drive & Sheets coming next)
-- AI can search connected Gmail via tool calling
-- Secure Anthropic proxy (API key never in the browser)
+The app can search and read connected data and can create drafts and selected workspace content. This repository is **not yet production-approved**: deployment configuration, database grants and the CI result must be verified before release.
 
-## Setup
+| Connector | Current supported capability |
+|---|---|
+| Gmail | Search/read, reversible single-message labels and archive actions, create drafts |
+| Google Drive | Search and read files only |
+| Google Docs | Read and create/update documents |
+| Google Sheets | Read and create/update spreadsheets |
+| Google Calendar | Read and create events without attendees |
+| Outlook | Read mail |
+| Excel / OneDrive | Read files |
 
-### 1. Supabase — Phase 1 tables
+The following external actions are deliberately blocked on the server until a separate, server-verified, single-use approval UI exists: sending/replying/forwarding email, bulk archive, moving mail to Trash, and calendar invitations. A model-generated `user_confirmed` boolean is not considered proof of human approval. The assistant must not claim any blocked action was completed.
 
-Run the conversations/messages SQL from the earlier setup (or see git history).
+## Security model
 
-### 2. Supabase — Connectors table
+- Google and Microsoft OAuth use a signed, short-lived `state`, a browser-bound HttpOnly/SameSite cookie and PKCE.
+- Set `OAUTH_STATE_SECRET` to a random secret of at least 32 bytes. Generate one with `openssl rand -hex 32`. The app fails closed when it is missing or too short.
+- The `connectors` table stores OAuth access and refresh tokens for server-side connector calls. Browser roles are granted access only to non-secret metadata columns; row-level security continues to limit rows to the authenticated user. Server routes use the service-role client.
+- Application-level envelope encryption of OAuth tokens is **not implemented**. Do not describe the tokens as application-encrypted.
+- The tracked local `.env` file has been removed. Use `.env.example` as a template. Values prefixed with `VITE_` are browser-visible and must never contain service credentials.
 
-**SQL Editor → New query → run** `supabase/connectors.sql` (also below):
+The SQL privilege statements at the end of `supabase/connectors.sql` must be applied to the Supabase project before deploying this security change. This repository change does not execute SQL against a live database.
 
-```sql
-create table if not exists public.connectors (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid references auth.users(id) on delete cascade not null,
-  provider text not null check (provider in ('gmail', 'google_drive', 'google_sheets')),
-  account_email text,
-  access_token text,
-  refresh_token text,
-  token_expires_at timestamptz,
-  scopes text[] default '{}',
-  status text not null default 'connected' check (status in ('connected', 'error', 'revoked')),
-  created_at timestamptz default now() not null,
-  updated_at timestamptz default now() not null,
-  unique (user_id, provider)
-);
+## Environment
 
-create index if not exists connectors_user_id_idx on public.connectors(user_id);
-alter table public.connectors enable row level security;
+Copy `.env.example` to `.env` for local development and supply values through the hosting provider in production.
 
-create policy "Users can view own connectors"
-  on public.connectors for select using (auth.uid() = user_id);
+Server-only variables:
 
-create policy "Users can delete own connectors"
-  on public.connectors for delete using (auth.uid() = user_id);
-```
+- `SUPABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `ANTHROPIC_API_KEY`
+- `APP_URL`
+- `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`
+- `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET`
+- `OAUTH_STATE_SECRET`
 
-### 3. Google Cloud OAuth (for Gmail connector)
+Browser-visible variables:
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com/)
-2. Create/select a project
-3. **APIs & Services → Enable APIs**: Gmail API
-4. **OAuth consent screen** → External → add scopes:
-   - `.../auth/gmail.readonly`
-   - `.../auth/userinfo.email`
-5. **Credentials → Create OAuth client ID** → Web application
-6. Authorized redirect URIs:
-   - `https://YOUR-APP.vercel.app/api/connectors/google-callback`
-   - `http://localhost:5173/api/connectors/google-callback` (local, if testing API)
-7. Copy **Client ID** and **Client Secret**
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_ANON_KEY`
 
-### 4. Environment variables
+Register these exact redirect URIs with the OAuth providers:
 
-**Vercel → Project → Settings → Environment Variables:**
+- `${APP_URL}/api/connectors/google-callback`
+- `${APP_URL}/api/connectors/microsoft-callback`
 
-| Name | Where |
-|------|--------|
-| `VITE_SUPABASE_URL` | Client + server |
-| `VITE_SUPABASE_ANON_KEY` | Client |
-| `ANTHROPIC_API_KEY` | Server |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server (Supabase → Settings → API) |
-| `GOOGLE_CLIENT_ID` | Server |
-| `GOOGLE_CLIENT_SECRET` | Server |
-| `APP_URL` | Server, e.g. `https://quantumy-xi.vercel.app` |
+After narrowing OAuth scopes, users who previously granted broader scopes should revoke the old application grant at the provider and reconnect. Removing a scope from the request does not retroactively revoke a token already issued.
 
-Redeploy after adding env vars.
+## Development
 
-### 5. Run locally
+Requires Node.js 22 or later.
 
 ```bash
-npm install
+npm ci
 npm run dev
+npm test
+npm run build
 ```
 
-Note: OAuth callback and tool APIs need the Vercel deployment (or a local serverless adapter). Connect Gmail on the production URL.
+The `prebuild` script inflates the compressed source snapshot into `src/App.tsx` before Vite builds the client. Do not remove `src/App.tsx.zlib.b64` or its companion inputs unless the build process is intentionally redesigned.
 
-## How Connectors work
+## Database
 
-1. Settings → **Connectors** → **Connect** on Gmail
-2. User is sent to Google and only asked for Gmail read access
-3. Tokens stored in `connectors` (server uses service role)
-4. When the user asks about email, Claude can call `search_gmail`
-5. **Disconnect** removes the row and access
+Apply `supabase/connectors.sql` to the Supabase project. The connector token columns are intended for server-side access only. Browser reads should select only the approved metadata columns; direct `select(*)` must not reveal OAuth credentials.
 
-Drive / Sheets buttons are visible but marked **Soon** — same pattern when you enable them.
+## Release gate
 
-## Security
+Do not deploy until all of the following are true:
 
-- Anthropic + Google client secret stay on the server
-- Service role is only used in API routes
-- Client only selects non-token columns from `connectors`
-- Each connector is opt-in with minimal scopes
+1. `OAUTH_STATE_SECRET` is configured in local and production environments.
+2. The connector-column GRANT/REVOKE SQL has been applied and verified against the live database.
+3. `npm test` and `npm run build` pass on the exact candidate commit.
+4. OAuth callbacks have been exercised against both Google and Microsoft test applications.
+5. The remaining limitation—no independent approval flow for outbound external actions—is accepted and documented.

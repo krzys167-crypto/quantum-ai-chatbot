@@ -1,12 +1,9 @@
 import { PROVIDER_SCOPES, getGoogleConfig, buildAuthUrl } from '../lib/google.js';
 import { getUserFromAuthHeader } from '../lib/supabaseAdmin.js';
+import { createOAuthState, serializeOAuthStateCookie } from '../lib/oauthState.js';
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-
-  if (req.method === 'OPTIONS') return res.status(200).end();
+  res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
 
   try {
@@ -33,15 +30,15 @@ export default async function handler(req, res) {
     }
 
     const redirectUri = `${appUrl}/api/connectors/google-callback`;
-    const state = Buffer.from(
-      JSON.stringify({ userId: user.id, provider, t: Date.now() })
-    ).toString('base64url');
+    const oauthState = createOAuthState({ userId: user.id, provider });
+    res.setHeader('Set-Cookie', serializeOAuthStateCookie('google', oauthState.cookieValue));
 
     const url = buildAuthUrl({
       clientId,
       redirectUri,
       scopes: PROVIDER_SCOPES[provider],
-      state,
+      state: oauthState.state,
+      codeChallenge: oauthState.codeChallenge,
     });
 
     return res.status(200).json({ url });

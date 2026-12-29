@@ -26,3 +26,8 @@ dist-ssr
 
 .env
 .env.local
+
+# Local environment files; keep only the safe template tracked.
+.env
+.env.*
+!.env.example

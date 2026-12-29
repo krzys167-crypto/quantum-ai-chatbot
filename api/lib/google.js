@@ -2,15 +2,13 @@
 
 export const PROVIDER_SCOPES = {
   gmail: [
-    'https://www.googleapis.com/auth/gmail.readonly',
-    'https://www.googleapis.com/auth/gmail.send',
-    'https://www.googleapis.com/auth/gmail.compose',
     'https://www.googleapis.com/auth/gmail.modify',
+    'https://www.googleapis.com/auth/gmail.compose',
     'https://www.googleapis.com/auth/userinfo.email',
     'https://www.googleapis.com/auth/userinfo.profile',
   ],
   google_drive: [
-    'https://www.googleapis.com/auth/drive',
+    'https://www.googleapis.com/auth/drive.readonly',
     'https://www.googleapis.com/auth/userinfo.email',
     'https://www.googleapis.com/auth/userinfo.profile',
   ],
@@ -27,7 +25,6 @@ export const PROVIDER_SCOPES = {
     'https://www.googleapis.com/auth/userinfo.profile',
   ],
   google_calendar: [
-    'https://www.googleapis.com/auth/calendar',
     'https://www.googleapis.com/auth/calendar.events',
     'https://www.googleapis.com/auth/userinfo.email',
     'https://www.googleapis.com/auth/userinfo.profile',
@@ -42,7 +39,7 @@ export function getGoogleConfig() {
   };
 }
 
-export function buildAuthUrl({ clientId, redirectUri, scopes, state }) {
+export function buildAuthUrl({ clientId, redirectUri, scopes, state, codeChallenge }) {
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: redirectUri,
@@ -50,13 +47,14 @@ export function buildAuthUrl({ clientId, redirectUri, scopes, state }) {
     scope: scopes.join(' '),
     access_type: 'offline',
     prompt: 'consent',
-    include_granted_scopes: 'true',
     state,
+    code_challenge: codeChallenge,
+    code_challenge_method: 'S256',
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
 }
 
-export async function exchangeCode({ clientId, clientSecret, code, redirectUri }) {
+export async function exchangeCode({ clientId, clientSecret, code, redirectUri, codeVerifier }) {
   const res = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -66,6 +64,7 @@ export async function exchangeCode({ clientId, clientSecret, code, redirectUri }
       code,
       redirect_uri: redirectUri,
       grant_type: 'authorization_code',
+      code_verifier: codeVerifier,
     }),
   });
   const data = await res.json();

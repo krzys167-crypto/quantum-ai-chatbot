@@ -45,3 +45,19 @@ create policy "Users can delete own connectors"
   using (auth.uid() = user_id);
 
 -- Inserts/updates are done by the server with the service role key only.
+
+-- Browser clients may only read connector metadata, never OAuth credentials.
+-- Row-level security still limits those rows to auth.uid() = user_id.
+REVOKE ALL PRIVILEGES ON TABLE public.connectors FROM anon, authenticated;
+GRANT SELECT (
+  id,
+  user_id,
+  provider,
+  account_email,
+  scopes,
+  status,
+  created_at,
+  updated_at
+) ON TABLE public.connectors TO authenticated;
+GRANT DELETE ON TABLE public.connectors TO authenticated;
+GRANT ALL PRIVILEGES ON TABLE public.connectors TO service_role;
